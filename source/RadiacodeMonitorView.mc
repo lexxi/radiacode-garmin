@@ -7,6 +7,8 @@ import Toybox.WatchUi;
 class RadiacodeMonitorView extends WatchUi.View {
 
     // DEMO only: no connection to a real Radiacode device.
+    // Update this identifier whenever the diagnostic build changes.
+    const DIAGNOSTIC_VERSION = "v0.3.2 BLE-REG";
     var _timer;
     var _bleDelegate;
     var _bleStatus = "BLE: NOT STARTED";
@@ -194,6 +196,11 @@ class RadiacodeMonitorView extends WatchUi.View {
 
         dc.drawText(x, h * 10 / 100, Graphics.FONT_XTINY,
             _scanCallback, Graphics.TEXT_JUSTIFY_CENTER);
+
+        // Always show the installed diagnostic build, also during BLE scanning.
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, h * 92 / 100, Graphics.FONT_XTINY,
+            DIAGNOSTIC_VERSION, Graphics.TEXT_JUSTIFY_CENTER);
 
         // DOSISLEISTUNG (unchanged layout)
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
