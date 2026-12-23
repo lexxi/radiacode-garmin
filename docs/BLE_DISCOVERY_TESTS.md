@@ -44,3 +44,28 @@ Earlier Radiacode sniffing suggests that the normal ADV payload carries its devi
 `getPairedDevices()` and `getBondedDevices()` are worth evaluating only if the Radiacode was genuinely paired/bonded with the Garmin system and accessible to the Connect IQ app. This has not been established. There is no documented connect-by-MAC or raw scan-flags override in the checked public API.
 
 **Next non-proxy experiment:** verify the Radiacode ADV/SCAN_RSP bytes once more; investigate whether it can intentionally advertise discoverability under any supported device mode. If impossible, direct Connect IQ access is blocked at discovery on the tested watch/firmware. An intermediary BLE advertiser would remain an option, but is not yet part of this branch.
+
+## Follow-up test: GATT profile registration before scanning (2026-12-23)
+
+Firmware 4.15 on the user's Radiacode 103 did not change the original
+scan-only behavior on vivoactive5: while scanning `P0 N0 CB 1/0`, after
+15 seconds `P0 N0 CB 0/0`. These are **pre-change** baseline measurements.
+
+The experimental branch now registers the Radiacode GATT service
+`e63215e5-7003-49d8-96b0-b024798fb901`, write characteristic
+`e63215e6-7003-49d8-96b0-b024798fb901`, and notify characteristic
+`e63215e7-7003-49d8-96b0-b024798fb901` with its CCCD before starting the
+15-second scan. The registration callback status is logged as
+`BLE onProfileRegister status=...`. The test still **does not pair or
+connect** and both displayed measurements remain synthetic.
+
+Test procedure: pull `test/ble-diagnostics`, rebuild for `vivoactive5`,
+transfer the new PRG, disconnect the Radiacode from phone/desktop clients,
+start the app and record the `REG/SCAN/STOP`, `P`, `N` and `CB` values.
+A profile-registration failure is marked `PROFILE ERROR <status>` and
+prevents scanning; this is a distinct result from `P0 N0`.
+
+Rationale: [ololobus/rad_monitor_ciq](https://github.com/ololobus/rad_monitor_ciq)
+reports an actual Garmin Instinct 3 Solar + Radiacode 102 BLE connection using
+profile-registration-first, but that does not prove a vivoactive5/Radiacode 103
+scan fix. This is a controlled comparison only.
