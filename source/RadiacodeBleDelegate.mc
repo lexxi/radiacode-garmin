@@ -19,6 +19,7 @@ class RadiacodeBleDelegate extends BluetoothLowEnergy.BleDelegate {
         while (entry != null) {
             var scanResult = entry as BluetoothLowEnergy.ScanResult;
             _view.onBleAdvertisement();
+            _view.onBleScanResult(scanResult);
             var name = scanResult.getDeviceName();
             if (name != null) {
                 _view.onBleDevice(name);
