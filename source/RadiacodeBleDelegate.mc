@@ -10,6 +10,10 @@ class RadiacodeBleDelegate extends BluetoothLowEnergy.BleDelegate {
         _view = view;
     }
 
+    function onProfileRegister(uuid, status) {
+        _view.onBleProfileRegister(status);
+    }
+
     function onScanResults(results) {
         var entry = results.next();
         while (entry != null) {
