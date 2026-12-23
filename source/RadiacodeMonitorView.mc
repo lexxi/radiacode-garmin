@@ -8,11 +8,13 @@ class RadiacodeMonitorView extends WatchUi.View {
 
     // DEMO only: no connection to a real Radiacode device.
     // Update this identifier whenever the diagnostic build changes.
-    const DIAGNOSTIC_VERSION = "v0.3.2 BLE-REG";
+    const DIAGNOSTIC_VERSION = "v0.3.3 BLE-DBG";
     var _timer;
     var _bleDelegate;
     var _bleStatus = "BLE: NOT STARTED";
     var _scanCallback = "CB: NONE";
+    var _profileStatus = "NOT STARTED";
+    var _scanSeconds = 0;
     var _deviceCount = 0;
     var _advertisementCount = 0;
     var _knownNames = [];
@@ -22,7 +24,6 @@ class RadiacodeMonitorView extends WatchUi.View {
     var _profileRegistered = false;
     var _profilePending = false;
     var _viewActive = false;
-    var _doseRate = 0.124;
     var _dose = 0.0;
 
     function initialize() {
@@ -32,7 +33,7 @@ class RadiacodeMonitorView extends WatchUi.View {
 
     function onShow() {
         _viewActive = true;
-        // One simulated sample per second while the view is visible.
+        // Scan timeout plus explicitly labeled synthetic demo dose.
         _timer.start(method(:onSample), 1000, true);
         startBleScan();
     }
@@ -83,9 +84,11 @@ class RadiacodeMonitorView extends WatchUi.View {
         _deviceCount = 0;
         _advertisementCount = 0;
         _seconds = 0;
+        _scanSeconds = 0;
         _scanStopped = false;
         _scanStarted = false;
-        _bleStatus = "BLE: REGISTERING";
+        _bleStatus = "REGISTERING";
+        _profileStatus = _profileRegistered ? "OK (CACHED)" : "PENDING";
         _scanCallback = "CB: NONE";
         try {
             _bleDelegate = new RadiacodeBleDelegate(self);
@@ -104,7 +107,8 @@ class RadiacodeMonitorView extends WatchUi.View {
             }
         } catch (e) {
             _profilePending = false;
-            _bleStatus = "BLE START ERROR";
+            _profileStatus = "START ERROR";
+            _bleStatus = "START ERROR";
             System.println("BLE setup failed: " + e);
         }
         WatchUi.requestUpdate();
@@ -112,6 +116,7 @@ class RadiacodeMonitorView extends WatchUi.View {
 
     function onBleProfileRegister(status) {
         _profilePending = false;
+        _profileStatus = (status == BluetoothLowEnergy.STATUS_SUCCESS ? "OK " : "ERR ") + status.toString();
         System.println("BLE onProfileRegister status=" + status);
         if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
             _bleStatus = "PROFILE ERROR " + status;
@@ -127,7 +132,7 @@ class RadiacodeMonitorView extends WatchUi.View {
 
     function startScanAfterRegistration() {
         try {
-            _seconds = 0;
+            _scanSeconds = 0;
             _scanStarted = true;
             _bleStatus = "BLE: SCANNING";
             BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_SCANNING);
@@ -159,18 +164,15 @@ class RadiacodeMonitorView extends WatchUi.View {
 
     function onSample() {
         _seconds += 1;
-        // Use the already working 1-second simulation timer to end BLE scanning.
-        if (_scanStarted && _seconds >= 15 && !_scanStopped) {
-            stopBleScan();
+        if (_scanStarted && !_scanStopped) {
+            _scanSeconds += 1;
+            if (_scanSeconds >= 15) {
+                stopBleScan();
+            }
         }
 
-        // Deterministic test pattern: 0.104 ... 0.144 µSv/h.
-        // A non-random pattern makes simulator testing reproducible.
-        _doseRate = 0.104 + ((_seconds % 5) * 0.010);
-
-        // Dose in µSv = dose rate in µSv/h multiplied by 1/3600 h.
-        // This is a demo estimate, not a reading from Radiacode.
-        _dose += _doseRate / 3600.0;
+        // Synthetic demo only; never claim this is a physical measurement.
+        _dose += 0.124 / 3600.0;
 
         WatchUi.requestUpdate();
     }
@@ -183,69 +185,36 @@ class RadiacodeMonitorView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
         dc.clear();
 
-        // BLE diagnostic above the existing measurement layout.
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(
-            x, h * 6 / 100,
-            Graphics.FONT_XTINY,
-            (_scanStopped ? "STOP " : (_scanStarted ? "SCAN " : "REG ")) + _seconds.toString() + "s " +
-            "P" + _advertisementCount.toString() + " N" + _deviceCount.toString() +
-            (_bleStatus == "RADIACODE FOUND" ? " RAD" : ""),
-            Graphics.TEXT_JUSTIFY_CENTER
-        );
+        // Diagnostic-first layout: all BLE state visible without obscuring it
+        // with invented live radiation measurements.
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, h * 7 / 100, Graphics.FONT_SMALL,
+            "RADIACODE BLE", Graphics.TEXT_JUSTIFY_CENTER);
 
-        dc.drawText(x, h * 10 / 100, Graphics.FONT_XTINY,
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, h * 18 / 100, Graphics.FONT_XTINY,
+            "PROFILE: " + _profileStatus, Graphics.TEXT_JUSTIFY_CENTER);
+
+        dc.drawText(x, h * 29 / 100, Graphics.FONT_XTINY,
+            "STATE: " + (_scanStopped ? "STOP" : (_scanStarted ? "SCAN" : "REG")) +
+            " " + _scanSeconds.toString() + "s", Graphics.TEXT_JUSTIFY_CENTER);
+
+        dc.drawText(x, h * 40 / 100, Graphics.FONT_XTINY,
+            "P " + _advertisementCount.toString() +
+            "    N " + _deviceCount.toString(),
+            Graphics.TEXT_JUSTIFY_CENTER);
+
+        dc.drawText(x, h * 51 / 100, Graphics.FONT_XTINY,
             _scanCallback, Graphics.TEXT_JUSTIFY_CENTER);
 
-        // Always show the installed diagnostic build, also during BLE scanning.
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, h * 92 / 100, Graphics.FONT_XTINY,
+        dc.drawText(x, h * 62 / 100, Graphics.FONT_XTINY,
+            _bleStatus, Graphics.TEXT_JUSTIFY_CENTER);
+
+        dc.drawText(x, h * 73 / 100, Graphics.FONT_XTINY,
+            "DEMO DOSIS " + _dose.format("%.4f") + " \u00B5Sv",
+            Graphics.TEXT_JUSTIFY_CENTER);
+
+        dc.drawText(x, h * 90 / 100, Graphics.FONT_XTINY,
             DIAGNOSTIC_VERSION, Graphics.TEXT_JUSTIFY_CENTER);
-
-        // DOSISLEISTUNG (unchanged layout)
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(
-            x, h * 16 / 100,
-            Graphics.FONT_SMALL,
-            "DOSISLEISTUNG",
-            Graphics.TEXT_JUSTIFY_CENTER
-        );
-
-        dc.setColor(Graphics.COLOR_GREEN, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(
-            x + 35, h * 33 / 100,
-            Graphics.FONT_NUMBER_MEDIUM,
-            _doseRate.format("%.3f"),
-            Graphics.TEXT_JUSTIFY_RIGHT
-        );
-        dc.drawText(
-            x + 40, h * 39 / 100,
-            Graphics.FONT_SMALL,
-            "\u00B5Sv/h",
-            Graphics.TEXT_JUSTIFY_LEFT
-        );
-
-        // DOSIS (unchanged layout)
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(
-            x, h * 59 / 100,
-            Graphics.FONT_SMALL,
-            "DOSIS",
-            Graphics.TEXT_JUSTIFY_CENTER
-        );
-
-        dc.drawText(
-            x + 20, h * 74 / 100,
-            Graphics.FONT_LARGE,
-            _dose.format("%.4f"),
-            Graphics.TEXT_JUSTIFY_RIGHT
-        );
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(
-            x + 25, h * 77 / 100,
-            Graphics.FONT_SMALL,
-            "\u00B5Sv",
-            Graphics.TEXT_JUSTIFY_LEFT
-        );
     }
 }
