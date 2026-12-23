@@ -9,7 +9,7 @@ class RadiacodeMonitorView extends WatchUi.View {
 
     // DEMO only: no connection to a real Radiacode device.
     // Update this identifier whenever the diagnostic build changes.
-    const DIAGNOSTIC_VERSION = "v0.3.4 SR-CACHE";
+    const DIAGNOSTIC_VERSION = "v0.3.5 BLE-LOG";
     const TARGET_ADDRESS = "52:43:06:70:0F:F5";
     const CACHE_KEY = "ble_diag_scanresult";
     var _timer;
@@ -194,7 +194,7 @@ class RadiacodeMonitorView extends WatchUi.View {
             _scanStarted = true;
             _bleStatus = "BLE: SCANNING";
             BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_SCANNING);
-            System.println("BLE scan started after profile registration");
+            System.println("BLE SCAN START after profile registration");
         } catch (e) {
             _scanStarted = false;
             _bleStatus = "BLE SCAN ERROR";
@@ -211,6 +211,8 @@ class RadiacodeMonitorView extends WatchUi.View {
         if (_bleStatus == "BLE: SCANNING") {
             _bleStatus = "BLE: NO NAMED DEV";
         }
+        System.println("BLE SCAN STOP totalResults=" + _advertisementCount +
+            " namedDevices=" + _deviceCount);
         try {
             BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
         } catch (e) {
