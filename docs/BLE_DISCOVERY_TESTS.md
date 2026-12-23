@@ -69,3 +69,25 @@ Rationale: [ololobus/rad_monitor_ciq](https://github.com/ololobus/rad_monitor_ci
 reports an actual Garmin Instinct 3 Solar + Radiacode 102 BLE connection using
 profile-registration-first, but that does not prove a vivoactive5/Radiacode 103
 scan fix. This is a controlled comparison only.
+
+## ScanResult persistence experiment (v0.3.4, 2026-12-23)
+
+Garmin documents `Application.Storage.setValue()` support for native
+`BluetoothLowEnergy.ScanResult` objects (Connect IQ 3.2+). This is **not**
+raw serialization that allows modifying BLE MAC addresses. The ScanResult
+class cannot be instantiated; `getRawData()` returns advertisement payload,
+not the native connection handle or an editable address.
+
+The watch screen now shows `CACHE: EMPTY/SAVED/RESTORED/ERROR`,
+`MAC MATCH: YES/NO/UNKNOWN` against the known Radiacode BLE address
+`52:43:06:70:0F:F5`, and `RAW AD: <n> bytes`.
+The first received scan result is stored once and reloaded on the next
+app launch. It does **not** pair, connect, inject an address or modify the
+result. `P0 N0` means there is no result available to save; a different
+visible BLE peripheral is required for testing persistence. Do not interpret
+`MAC MATCH: NO` as proof that an address-rewrite approach works.
+
+This change is source-level only; it has not yet been compiled/tested on
+actual Garmin hardware. Some Connect IQ compiler versions have reported
+static type-checking issues for ScanResult Storage values (even though the
+runtime API supports them); report the exact compiler output if encountered.
