@@ -16,6 +16,10 @@ class RadiacodeMonitorView extends WatchUi.View {
     var _knownNames = [];
     var _seconds = 0;
     var _scanStopped = false;
+    var _scanStarted = false;
+    var _profileRegistered = false;
+    var _profilePending = false;
+    var _viewActive = false;
     var _doseRate = 0.124;
     var _dose = 0.0;
 
@@ -25,12 +29,14 @@ class RadiacodeMonitorView extends WatchUi.View {
     }
 
     function onShow() {
+        _viewActive = true;
         // One simulated sample per second while the view is visible.
         _timer.start(method(:onSample), 1000, true);
         startBleScan();
     }
 
     function onHide() {
+        _viewActive = false;
         _timer.stop();
         try {
             BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
@@ -76,14 +82,57 @@ class RadiacodeMonitorView extends WatchUi.View {
         _advertisementCount = 0;
         _seconds = 0;
         _scanStopped = false;
-        _bleStatus = "BLE: SCANNING";
+        _scanStarted = false;
+        _bleStatus = "BLE: REGISTERING";
         _scanCallback = "CB: NONE";
         try {
             _bleDelegate = new RadiacodeBleDelegate(self);
             BluetoothLowEnergy.setDelegate(_bleDelegate);
-            BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_SCANNING);
+            if (_profileRegistered) {
+                startScanAfterRegistration();
+            } else if (!_profilePending) {
+                _profilePending = true;
+                BluetoothLowEnergy.registerProfile({
+                    :uuid => BluetoothLowEnergy.stringToUuid("e63215e5-7003-49d8-96b0-b024798fb901"),
+                    :characteristics => [
+                        { :uuid => BluetoothLowEnergy.stringToUuid("e63215e6-7003-49d8-96b0-b024798fb901"), :descriptors => [] },
+                        { :uuid => BluetoothLowEnergy.stringToUuid("e63215e7-7003-49d8-96b0-b024798fb901"), :descriptors => [BluetoothLowEnergy.cccdUuid()] }
+                    ]
+                });
+            }
         } catch (e) {
-            _bleStatus = "BLE UNAVAILABLE";
+            _profilePending = false;
+            _bleStatus = "BLE START ERROR";
+            System.println("BLE setup failed: " + e);
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function onBleProfileRegister(status) {
+        _profilePending = false;
+        System.println("BLE onProfileRegister status=" + status);
+        if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
+            _bleStatus = "PROFILE ERROR " + status;
+            _scanStopped = true;
+            WatchUi.requestUpdate();
+            return;
+        }
+        _profileRegistered = true;
+        if (_viewActive) {
+            startScanAfterRegistration();
+        }
+    }
+
+    function startScanAfterRegistration() {
+        try {
+            _seconds = 0;
+            _scanStarted = true;
+            _bleStatus = "BLE: SCANNING";
+            BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_SCANNING);
+            System.println("BLE scan started after profile registration");
+        } catch (e) {
+            _scanStarted = false;
+            _bleStatus = "BLE SCAN ERROR";
             System.println("BLE scan failed: " + e);
         }
         WatchUi.requestUpdate();
@@ -93,6 +142,7 @@ class RadiacodeMonitorView extends WatchUi.View {
         // Set a visible result before calling BLE: even an API error
         // must not leave the screen stuck on "SCANNING".
         _scanStopped = true;
+        _scanStarted = false;
         if (_bleStatus == "BLE: SCANNING") {
             _bleStatus = "BLE: NO NAMED DEV";
         }
@@ -108,7 +158,7 @@ class RadiacodeMonitorView extends WatchUi.View {
     function onSample() {
         _seconds += 1;
         // Use the already working 1-second simulation timer to end BLE scanning.
-        if (_seconds >= 15 && !_scanStopped) {
+        if (_scanStarted && _seconds >= 15 && !_scanStopped) {
             stopBleScan();
         }
 
@@ -136,7 +186,7 @@ class RadiacodeMonitorView extends WatchUi.View {
         dc.drawText(
             x, h * 6 / 100,
             Graphics.FONT_XTINY,
-            (_scanStopped ? "STOP " : "SCAN ") + _seconds.toString() + "s " +
+            (_scanStopped ? "STOP " : (_scanStarted ? "SCAN " : "REG ")) + _seconds.toString() + "s " +
             "P" + _advertisementCount.toString() + " N" + _deviceCount.toString() +
             (_bleStatus == "RADIACODE FOUND" ? " RAD" : ""),
             Graphics.TEXT_JUSTIFY_CENTER
