@@ -91,3 +91,84 @@ This change is source-level only; it has not yet been compiled/tested on
 actual Garmin hardware. Some Connect IQ compiler versions have reported
 static type-checking issues for ScanResult Storage values (even though the
 runtime API supports them); report the exact compiler output if encountered.
+
+
+## Firmware 4.15 independent on-air capture (2026-12-24)
+
+**Evidence:** locally captured Nordic nRF52840/Wireshark file
+`koppelung_6.pcapng` (not committed; contains surrounding BLE traffic).
+This section was checked against the actual PCAPNG Enhanced Packet Blocks,
+not inferred from watch UI or earlier summaries.
+
+- Radiacode 103 firmware **4.15**, advertised BLE address
+  `52:43:06:70:0F:F5`.
+- Garmin vívoactive 5 software **17.54**, DFU display `38f864`;
+  Connect IQ diagnostic app **v0.3.5 BLE-LOG**.
+- Capture has **5,591 packets** in total. **224** captured BLE frames
+  contain the known Radiacode address.
+- All **224** matching frames have BLE advertising PDU type **ADV_IND**
+  (PDU type 0) and payload length **35 bytes**: 6 bytes AdvA +
+  **29 bytes advertising data**. This PDU type is connectable and
+  undirected; it does not itself guarantee that the host reports it
+  as discoverable to an app.
+- **223/224** matching frames contain exactly this 29-byte advertising
+  data field:
+  `1C 09 52 61 64 69 61 43 6F 64 65 2D 31 30 33 23 52 43 2D 31 30 33 2D 30 30 34 30 38 35`
+  = AD length `0x1C`, AD type `0x09` (Complete Local Name), text
+  `RadiaCode-103#RC-103-004085`.
+- **1/224** contains a different/corrupted 29-byte data field after
+  `1C 09`; do not treat it as a valid alternative advertisement.
+- None of the 224 recorded matching AdvData fields contain an AD
+  type `0x01` Flags field. No Radiacode SCAN_RSP was identified in
+  the matching-address frames.
+- The full-name AD structure is **29 bytes**.
+  Adding the usual three-byte Flags structure `02 01 06`
+  would require **32 bytes**, exceeding the **31-byte** legacy
+  advertising data limit. Possible *vendor-side* alternatives include
+  shortening the advertised name or distributing name and Flags across
+  advertisement/scan response. This packet-size observation does **not**
+  prove why Radiacode chose the current layout.
+
+### Comparison against Garmin on-device logs
+
+When the same detector is on and disconnected from the iPhone app,
+Garmin's GATT profile registers successfully:
+
+```text
+BLE onProfileRegister status=0
+BLE SCAN START after profile registration
+BLE onScanStateChange state=1 status=0
+BLE SCAN STOP totalResults=0 namedDevices=0
+BLE onScanStateChange state=0 status=0
+```
+
+This output was reproduced in **two full 15-second scans** on the
+vívoactive 5. The instrumented `onScanResults()` callback never logged
+an invocation, so the watch application did not merely reject the
+Radiacode because of its name or GATT UUID.
+
+The October 2026 ESP32-CAM controlled advertising tests documented above
+provide supporting evidence: flags `0x05` and `0x06` were visible on
+this Garmin, whereas missing Flags and `0x04` were not visible.
+The captured Radiacode payload is consistent with that behavior, but
+a causal Garmin firmware filter is **not proven** just by the capture.
+
+### Vendor request and scope
+
+Ask Radiacode support to confirm whether the Radiacode 103 BLE
+advertising under firmware 4.15 can be configured or updated to include
+LE General Discoverable Mode (typically Flags AD type `0x01`, value
+`0x06` when BR/EDR is unsupported), ideally without breaking existing
+phone compatibility. If a beta or configuration option exists, offer to
+test it with the Garmin vívoactive 5. Ask whether advertising differs
+between Radiacode 102 and 103.
+
+No firmware changes or unsafe workarounds were made. Our app's visible
+dose values, where present, are **synthetic**, and no live BLE connection
+to the Radiacode 103 has been achieved.
+
+Reference third-party implementation:
+[RadMonitor](https://github.com/ololobus/rad_monitor_ciq) reports a
+working direct Garmin Instinct 3 Solar + Radiacode 102 (firmware 4.14)
+connection; this is a different watch/detector pair and cannot establish
+that the present capture should be discoverable on vívoactive 5.
