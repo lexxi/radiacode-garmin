@@ -87,10 +87,12 @@ result. `P0 N0` means there is no result available to save; a different
 visible BLE peripheral is required for testing persistence. Do not interpret
 `MAC MATCH: NO` as proof that an address-rewrite approach works.
 
-This change is source-level only; it has not yet been compiled/tested on
-actual Garmin hardware. Some Connect IQ compiler versions have reported
-static type-checking issues for ScanResult Storage values (even though the
-runtime API supports them); report the exact compiler output if encountered.
+**Hardware follow-up (2026-12-23):** The user compiled and ran the cache
+experiment on the vívoactive 5: `CACHE: SAVED` followed by `CACHE: RESTORED`
+after an app restart, `MAC MATCH: NO` and `RAW AD: 17 bytes`. This
+confirms persistence of a *different* BLE peripheral's ScanResult on
+this watch; it does not imply the Radiacode can be discovered or that
+its address can be substituted.
 
 
 ## Firmware 4.15 independent on-air capture (2026-12-24)
@@ -172,3 +174,94 @@ Reference third-party implementation:
 working direct Garmin Instinct 3 Solar + Radiacode 102 (firmware 4.14)
 connection; this is a different watch/detector pair and cannot establish
 that the present capture should be discoverable on vívoactive 5.
+
+## Cross-check with independent RadMonitor app on vívoactive 5 (2026-12-24)
+
+**Test purpose:** Determine whether the Radiacode non-discovery is specific
+to our own `test/ble-diagnostics` Monkey C implementation or also occurs
+with a separately developed Connect IQ application that has a documented
+working physical Garmin-to-Radiacode BLE connection.
+
+**Reference implementation:** [ololobus/rad_monitor_ciq](https://github.com/ololobus/rad_monitor_ciq);
+BLE transport: [`source/RadiacodeBleTransport.mc`](https://github.com/ololobus/rad_monitor_ciq/blob/main/source/RadiacodeBleTransport.mc).
+The upstream author reports working BLE connection, live dose rate and CPS
+with **Garmin Instinct 3 Solar + Radiacode 102, firmware 4.14**. That is
+the upstream reference setup, **not** the hardware used for the test below.
+
+### Tested setup and source adaptation
+
+- **Garmin:** vívoactive 5, software **17.54**, DFU display `38f864`.
+- **Detector:** Radiacode 103, firmware **4.15**, BLE address
+  `52:43:06:70:0F:F5`.
+- A separate clone of `ololobus/rad_monitor_ciq` was built for the
+  `vivoactive5` target (upstream project normally targets
+  `instinct3solar45mm`). The app starts on the physical watch, though
+  its original Instinct-optimized layout is clipped/misaligned on the
+  vívoactive 5 AMOLED screen.
+- The independent app logs its own BLE connection state and capacity.
+  The user provided the actual log output from the physical watch.
+
+### Relevant log excerpt
+
+```text
+RC state=REGISTERING
+RC state=SCANNING
+RC available BLE slots=5
+RC error=SCANNING timeout retry(ms)=5000
+RC state=SCANNING
+RC available BLE slots=5
+RC error=SCANNING timeout retry(ms)=10000
+RC state=SCANNING
+RC available BLE slots=5
+RC error=SCANNING timeout retry(ms)=20000
+RC state=SCANNING
+RC available BLE slots=5
+RC error=SCANNING timeout retry(ms)=30000
+```
+
+The `SCANNING timeout retry(ms)=30000` cycle was observed repeatedly.
+**No `RC found`, `CONNECTING`, `DISCOVERING`, `SUBSCRIBING`, or
+`READY` log entries appeared.**
+
+The value `RC available BLE slots=5` indicates that the API reported
+available connection slots; a lack of connection capacity is not
+the evident reason for this failure.
+
+### Comparison and interpretation
+
+| Check | Our diagnostic v0.3.5 | RadMonitor upstream app rebuilt for vivoactive5 |
+|---|---|---|
+| BLE profile registration | `status=0` | `REGISTERING` -> `SCANNING` |
+| Scan starts | Yes | Yes |
+| Advertising callback/result for Radiacode | None; `totalResults=0` | No `RC found` |
+| Attempt to pair/connect | Not implemented in diagnostic | Not reached; no matching ScanResult |
+| Live readings from detector | No | No |
+
+RadMonitor calls `Ble.setScanState(Ble.SCAN_STATE_SCANNING)`, examines
+each incoming `ScanResult` for a name starting `RadiaCode` or the
+registered Radiacode service UUID, then calls `Ble.pairDevice(result)`.
+It does **not** use a static MAC address, fabricate a ScanResult, or
+implement a private discovery bypass.
+
+**Conclusion:** A second, independently written Connect IQ app also
+fails to discover the Radiacode 103 on **this vívoactive 5**. This strongly
+reduces the likelihood of an error in our app's GATT registration or
+result-processing code. Alongside the nRF52840 capture showing no
+discoverability Flags (AD type `0x01`) and the earlier controlled
+ESP32-CAM Flags experiments, the missing discoverability flag remains
+the leading hypothesis. It is **not** yet a direct proof of which Garmin
+firmware layer filters the advertisement.
+
+**Open distinction:** We cannot yet separate a Garmin model/firmware
+difference (Instinct 3 vs. vívoactive 5) from a Radiacode model/advertising
+difference (102 vs. 103), because the upstream author's Radiacode 102
+advertising packets are not available for comparison.
+
+**Recommended next actions:** Ask Radiacode whether firmware can advertise
+`02 01 06` and whether models 102 and 103 use different advertising
+configurations; request a packet capture or Flags confirmation from the
+RadMonitor author. Do not copy upstream connection code into our app
+until the discovery barrier is resolved.
+
+The two repositories remain separate. No change was made to our
+diagnostic application's source code as part of this test.
